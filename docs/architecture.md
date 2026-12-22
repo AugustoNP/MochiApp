@@ -1,6 +1,27 @@
 # Architecture: MochiApp
 
-**Status:** living document. Update it whenever a decision changes, and log the change in `decisions.md`. No code exists yet.
+**Status:** living document. Update it whenever a decision changes, and log the change in `decisions.md`. A simple prototype is being built (see §0). Sections 4.2, 5 and 7 describe the target design, not the prototype.
+
+## 0. Prototype scope
+
+A small logger comes first; the rest of this document is the target design it grows toward (see `decisions.md`, 2026-12-22).
+
+**Screens:** active workout (used while lifting: prefilled weight and target reps, rest countdown, add an exercise mid-workout), workout management (start, view and edit past workouts), history, exercise list (small hand-written seed plus custom exercises), settings (kg/lb, rest seconds).
+
+**Suggestion rule:** next weight = heaviest working set from the last session of that exercise + that exercise's increment (default 2.5 kg). No history means no suggestion. This is one pure function in `lib/features/progression/domain/`. The double-progression engine in `packages/progression` is kept but not wired in.
+
+**Tables** (a subset of §3; UUIDs, `created_at`, `updated_at` and `deleted_at` stay so §7 still applies):
+- `exercises`: `id`, `name`, `is_custom`, `increment_kg`, `target_reps`, `deprecated_at`
+- `workouts`: `id`, `started_at`, `finished_at`, `note`
+- `workout_sections`: `id`, `workout_id`, `exercise_id`, `position`
+- `sets`: `id`, `workout_section_id`, `set_order`, `reps`, `weight_kg`, `completed_at`
+- `app_settings` (single row): `unit`, `rest_seconds` (default 90)
+
+Weights are stored in kg; lb is display only, rounded to 0.1. Left out for now: `set_type`, `rir`, the target/actual split, `exercise_targets`, `muscle_groups`, `progression_state`.
+
+**Structure:** the feature-first layout of §2.1, with `ChangeNotifier` view models and constructor injection from `main.dart`.
+
+**Testing:** tests after, not test-first, while the prototype settles: the suggestion rule, in-memory Drift repository tests, and one smoke widget test. Section 5 remains the target.
 
 ## 1. Goals and non-goals
 
@@ -98,7 +119,7 @@ Weights are stored in kilograms as a decimal; the user's unit preference (kg/lb)
 | Table | Key fields | Notes |
 |---|---|---|
 | `exercise_settings` | `exercise_id`, `rep_floor`, `rep_ceiling`, `increment`, `baseline_override_weight`, `override_from` | user-authored configuration, with sensible defaults. This is the only progression data that would ever need to sync. |
-| `progression_state` | `exercise_id`, `weight`, `target_reps`, `ceiling_passes`, `stall_count`, `algorithm_version` | **derived cache.** Rebuildable by replaying `sets` through the algorithm. Never synced. |
+| `progression_state` | `exercise_id`, `weight`, `target_reps`, `clean_sessions_at_ceiling`, `miss_streak`, `algorithm_version` | **derived cache.** Rebuildable by replaying `sets` through the algorithm. Never synced. |
 
 Because `progression_state` is a pure function of (`exercise_settings`, working sets in order, `algorithm_version`), it is recomputed in these cases:
 - the user edits or deletes a past set or workout,
@@ -135,7 +156,7 @@ replay(settings, working_sets_in_order)             -> state          // pure, f
 
 Plain language: add reps at a fixed weight until the top of the rep range. Once the user cleanly passes at the top for two sessions, raise the weight and drop back to the bottom of the range. Three failed sessions in a row at the same target trigger a small deload.
 
-State: `weight`, `target_reps`, `ceiling_passes`, `stall_count`. Config: `rep_floor`, `rep_ceiling`, `increment`.
+State: `weight`, `target_reps`, `clean_sessions_at_ceiling`, `miss_streak`. Config: `rep_floor`, `rep_ceiling`, `increment`.
 
 **Clean pass** (evaluated per exercise per session, working sets only):
 
@@ -149,29 +170,29 @@ One missed set fails the session. Warmups are excluded.
 
 ```
 if clean:
-    stall_count = 0
+    miss_streak = 0
     if target_reps < rep_ceiling:
         target_reps += 1                 # phase 1: climb reps, weight fixed
-        ceiling_passes = 0
+        clean_sessions_at_ceiling = 0
     else:                                # at ceiling
-        ceiling_passes += 1
-        if ceiling_passes >= 2:          # phase 2: raise weight
+        clean_sessions_at_ceiling += 1
+        if clean_sessions_at_ceiling >= 2:          # phase 2: raise weight
             weight = round_to_loadable(weight + increment)
             target_reps = rep_floor
-            ceiling_passes = 0
+            clean_sessions_at_ceiling = 0
 else:
-    ceiling_passes = 0
-    stall_count += 1
-    if stall_count >= 3:                 # micro-deload
+    clean_sessions_at_ceiling = 0
+    miss_streak += 1
+    if miss_streak >= 3:                 # micro-deload
         weight = round_down_to_loadable(weight * 0.90)
         target_reps = rep_floor
-        stall_count = 0
+        miss_streak = 0
     # else: hold weight and target
 ```
 
 Notes:
-- `ceiling_passes` counts clean sessions *at the ceiling only*. (An earlier draft reused a general success streak, which could trigger a weight bump after a single session at the ceiling.)
-- `stall_count` resets whenever the target changes (bump, deload) or the user passes.
+- `clean_sessions_at_ceiling` counts clean sessions *at the ceiling only*. (An earlier draft reused a general success streak, which could trigger a weight bump after a single session at the ceiling.)
+- `miss_streak` resets whenever the target changes (bump, deload) or the user passes.
 - `round_to_loadable` rounds to the smallest increment the user can actually load (default 2.5 kg for barbells; configurable per exercise for dumbbells and machines).
 - A session that overshoots the target does not skip steps in v1. Keep rules predictable.
 
@@ -228,7 +249,7 @@ Shape: many unit and widget tests, few integration tests (Flutter's testing over
 ### 5.5 Engine tests (progression)
 
 - Table-driven unit tests for each branch in Section 4.2 (climb, bump, hold, deload, resets).
-- Property tests: replaying a prefix then the suffix equals replaying the whole history; weight never goes negative; `target_reps` stays within [`rep_floor`, `rep_ceiling`]; `ceiling_passes` is always below 2 after an evaluation (reaching 2 triggers the bump and resets it).
+- Property tests: replaying a prefix then the suffix equals replaying the whole history; weight never goes negative; `target_reps` stays within [`rep_floor`, `rep_ceiling`]; `clean_sessions_at_ceiling` is always below 2 after an evaluation (reaching 2 triggers the bump and resets it).
 - Golden histories: recorded workout sequences with expected states, versioned with `algorithm_version`.
 
 ### 5.6 Layout
@@ -295,3 +316,5 @@ Not built in v1. This section exists so v1 choices do not block it.
 - Absence rule (auto-reduce weight, or ask the user, after N weeks away).
 - Deload severity (flat 10% for now) and whether it varies by exercise.
 - Catalog delivery: bundled with the app (v1) versus downloaded.
+- Post-v1 responses to repeated stalls beyond the flat deload: a deload week, fewer sessions per week, or suggesting a different rep range (v1 only applies the micro-deload in Section 4.2).
+- Whether the engine should learn a per-exercise rep-range preference (low-rep versus high-rep lifters); in v1 the user sets `rep_floor` and `rep_ceiling` per exercise by hand.

@@ -2,6 +2,12 @@
 
 newest first. one entry per choice someone might want to undo.
 
+## 2026-12-22: simple prototype first; double progression and strict tdd parked
+- decision: build a small logger prototype first. suggested weight = heaviest working set from the last session of that exercise + that exercise's increment (default 2.5 kg); no history means no suggestion. per-exercise target reps are shown as the goal. tests are written after the prototype settles. packages/progression (double progression) is kept but not wired in.
+- why: the full engine and strict tdd were slowing down learning flutter itself; a running app comes first, rules can grow once it works.
+- supersedes for now: "strict tdd in every layer" and "progression is a pure, versioned strategy" (2026-10-12). both stay as the target design.
+- alternatives rejected: keep building the engine first; a pure logger with no suggestion; climbing from the last suggestion instead of the last logged weight.
+
 ## 2026-10-12: tdd evidence via docs, testing.md and commit history
 - decision: strict tdd is documented in architecture.md section 5 and summarized in a public TESTING.md at the repo root. the failing test and the passing implementation are committed separately by the user where practical. ai assistance writes the failing test first and shows it failing; it never commits.
 - why: ci cannot prove test-first; history, docs and review are the evidence a recruiter or contributor can inspect.
@@ -63,7 +69,7 @@ newest first. one entry per choice someone might want to undo.
 - alternatives rejected: classic mvc (web idiom, not flutter's recommendation); layer-first folders (a feature is spread across the tree); services that take the database directly (rules coupled to storage).
 
 ## 2026-10-12: progression is a pure, versioned strategy
-- decision: progression is a pure function behind a small strategy interface, tagged with `algorithm_version`. double progression is strategy #1. a clean pass at the ceiling is counted by `ceiling_passes`, not a general success streak.
+- decision: progression is a pure function behind a small strategy interface, tagged with `algorithm_version`. double progression is strategy #1. a clean pass at the ceiling is counted by `clean_sessions_at_ceiling`, not a general success streak.
 - why: deterministic replay on every device, easy property testing, volume-aware strategies can be added without touching the core. the old shared streak could bump weight after one session at the ceiling.
 - alternatives rejected: algorithm logic inside repositories or UI; stored streak that mixes climb and ceiling sessions.
 

@@ -1,0 +1,9 @@
+name: progression
+description: pure progression engine for MochiApp (kg only, no I/O).
+
+environment:
+  sdk: ^3.12.2
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6

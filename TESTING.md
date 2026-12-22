@@ -1,5 +1,7 @@
 # Testing
 
+While the prototype is being built, tests are written after the code (see [docs/decisions.md](docs/decisions.md), 2026-12-22).
+
 MochiApp uses strict test-driven development. The full rules are in [docs/architecture.md](docs/architecture.md), section 5. This is the short version.
 
 ## The loop
